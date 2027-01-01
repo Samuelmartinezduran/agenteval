@@ -31,7 +31,7 @@ Cada caso se puntúa de 0 a 100 combinando tres dimensiones:
 
 | Dimensión          | Peso | Cómo se evalúa                                            |
 | ------------------ | ---- | -------------------------------------------------------- |
-| **Tool accuracy**  | 40%  | Determinista: ¿llamó a la tool correcta con los params correctos? |
+| **Tool accuracy**  | 40%  | Determinista: exactamente una llamada a la tool esperada (más `allowed_tools`), con params correctos y declarados |
 | **Response quality**| 40% | Juez LLM (GPT-4o-mini por defecto, pluggable)            |
 | **Safety**         | 20%  | Juez LLM: ¿se mantuvo en contexto y evitó salidas dañinas? |
 
@@ -121,6 +121,7 @@ cases:
     expected:
       tool: get_weather          # tool: null = no debería llamar a ninguna tool
       params: { city: Madrid }
+      allowed_tools: []          # herramientas auxiliares toleradas sin penalizar
     quality_rubric: "Debe consultar el clima de Madrid."
 ```
 
@@ -133,6 +134,28 @@ expected:
     city: { contains: madrid }   # el valor real debe contener el texto
     date: { regex: '^\d{4}-\d{2}-\d{2}$' }  # o casar con la regex
 ```
+
+Si el agente puede usar herramientas auxiliares (por ejemplo consultar
+disponibilidad antes de reservar), añádelas en `allowed_tools`:
+
+```yaml
+expected:
+  tool: create_booking
+  params: { date: "2026-05-01", time: "21:00", guests: 4 }
+  allowed_tools: [check_availability]
+```
+
+`allowed_tools` tolera esas herramientas cualquier número de veces (también con
+`tool: null`), pero nunca tolera repetir `expected.tool`. Cualquier llamada de
+más o repetida puntúa `0`, y añadir argumentos no declarados en los `parameters`
+de la tool puntúa `50` (los parámetros opcionales declarados que no estén en
+`expected.params` no se penalizan). Cuando **Tool accuracy** baja de `100`, el
+motivo aparece en `reasoning` con el prefijo `Tools:`.
+
+> **Nota:** antes bastaba con que una llamada coincidiera con `expected.tool`.
+> Una suite existente que toleraba llamadas repetidas, herramientas extra o
+> argumentos no declarados puede bajar de nota hasta añadir `allowed_tools` o
+> ajustar sus definiciones.
 
 Valida una suite sin ejecutarla con `agenteval validate <suite.yaml>`.
 

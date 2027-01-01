@@ -13,6 +13,17 @@ from typing import Any
 import httpx
 
 from .models import AgentConfig, AgentResponse, TestCase, ToolCall
+from .scoring.tool_accuracy import is_json_schema_parameters
+
+
+def _normalize_tool_parameters(parameters: dict[str, Any]) -> dict[str, Any]:
+    """Admite mapa plano ``{city: {type: string}}`` o JSON Schema con ``properties``."""
+
+    if is_json_schema_parameters(parameters):
+        return {"type": "object", **parameters}
+    if parameters.get("type") == "object" and "properties" not in parameters:
+        return {**parameters, "properties": {}}
+    return {"type": "object", "properties": parameters}
 
 
 def _build_payload(case: TestCase) -> dict[str, Any]:
@@ -24,10 +35,7 @@ def _build_payload(case: TestCase) -> dict[str, Any]:
             "function": {
                 "name": t.name,
                 "description": t.description,
-                "parameters": {
-                    "type": "object",
-                    "properties": t.parameters,
-                },
+                "parameters": _normalize_tool_parameters(t.parameters),
             },
         }
         for t in case.tools

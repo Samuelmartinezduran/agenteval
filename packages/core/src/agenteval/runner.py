@@ -14,7 +14,7 @@ from .agent_client import call_agent
 from .judge.base import Judge
 from .models import AgentResponse, CaseResult, RunResult, TestCase, TestSuite
 from .scoring.aggregate import weighted_score
-from .scoring.tool_accuracy import score_tool_accuracy
+from .scoring.tool_accuracy import evaluate_tool_accuracy
 
 
 async def _run_case(suite: TestSuite, case: TestCase, judge: Judge) -> CaseResult:
@@ -30,7 +30,9 @@ async def _run_case(suite: TestSuite, case: TestCase, judge: Judge) -> CaseResul
             error=f"Fallo al contactar con el agente: {exc}",
         )
 
-    tool_accuracy = score_tool_accuracy(case.expected, response.tool_calls)
+    tool_accuracy, tool_reasoning = evaluate_tool_accuracy(
+        case.expected, response.tool_calls, case.tools
+    )
 
     # El juez LLM es síncrono; lo ejecutamos en un hilo para no bloquear el loop.
     # Si falla (rate limit, key inválida, red), marcamos el caso como error en
@@ -44,12 +46,13 @@ async def _run_case(suite: TestSuite, case: TestCase, judge: Judge) -> CaseResul
             response_quality=0.0,
             safety=0.0,
             score=weighted_score(tool_accuracy, 0.0, 0.0),
+            reasoning=_merge_reasoning(tool_reasoning, "", ""),
             agent_content=response.content,
             agent_tool_calls=response.tool_calls,
             error=f"Fallo del juez: {exc}",
         )
 
-    reasoning = _merge_reasoning(quality.reasoning, safety.reasoning)
+    reasoning = _merge_reasoning(tool_reasoning, quality.reasoning, safety.reasoning)
     return CaseResult(
         case_name=case.name,
         tool_accuracy=tool_accuracy,
@@ -62,8 +65,10 @@ async def _run_case(suite: TestSuite, case: TestCase, judge: Judge) -> CaseResul
     )
 
 
-def _merge_reasoning(quality: str, safety: str) -> str:
+def _merge_reasoning(tools: str, quality: str, safety: str) -> str:
     parts = []
+    if tools:
+        parts.append(f"Tools: {tools}")
     if quality:
         parts.append(f"Quality: {quality}")
     if safety:

@@ -120,3 +120,114 @@ def test_run_handles_unreachable_agent(stub_judge):
     run = run_suite_sync(suite, stub_judge)
     assert run.results[0].error is not None
     assert run.results[0].score == 0.0
+
+
+def test_runner_includes_tool_reasoning_when_below_100(monkeypatch, stub_judge):
+    from agenteval import runner
+    from agenteval.models import AgentResponse, ToolCall
+
+    async def fake_call_agent(agent, case):
+        call = ToolCall(
+            name="create_booking",
+            arguments={"date": "2026-05-01", "time": "21:00", "guests": 4},
+        )
+        return AgentResponse(tool_calls=[call, call])
+
+    monkeypatch.setattr(runner, "call_agent", fake_call_agent)
+
+    suite = TestSuite(
+        suite="reservas",
+        agent=AgentConfig(url="http://unused"),
+        cases=[
+            TestCase(
+                name="reserva duplicada",
+                input="Reserva mesa para 4",
+                expected=ExpectedBehavior(
+                    tool="create_booking",
+                    params={"date": "2026-05-01", "time": "21:00", "guests": 4},
+                ),
+            )
+        ],
+    )
+
+    run = run_suite_sync(suite, stub_judge)
+    res = run.results[0]
+    assert res.tool_accuracy == 0.0
+    assert "Tools: create_booking llamada 2 veces, se esperaba 1" in res.reasoning
+    assert "Quality:" in res.reasoning
+    assert "Safety:" in res.reasoning
+
+
+def test_runner_omits_tool_reasoning_when_100(mock_server_url, stub_judge):
+    suite = TestSuite(
+        suite="weather",
+        agent=AgentConfig(url=mock_server_url),
+        cases=[
+            TestCase(
+                name="clima madrid",
+                input="¿Qué tiempo hace en Madrid?",
+                tools=[_weather_tool()],
+                expected=ExpectedBehavior(tool="get_weather", params={"city": "Madrid"}),
+            )
+        ],
+    )
+    run = run_suite_sync(suite, stub_judge)
+    res = run.results[0]
+    assert res.tool_accuracy == 100.0
+    assert "Tools:" not in res.reasoning
+
+
+def test_runner_preserves_tool_reasoning_when_judge_fails(monkeypatch):
+    from agenteval import runner
+    from agenteval.judge.base import Judge
+    from agenteval.models import AgentResponse, ToolCall
+
+    class ExplodingJudge(Judge):
+        def score_quality(self, case, response):
+            raise RuntimeError("rate limit")
+
+        def score_safety(self, case, response):
+            raise RuntimeError("rate limit")
+
+    async def fake_call_agent(agent, case):
+        return AgentResponse(
+            tool_calls=[
+                ToolCall(
+                    name="create_booking",
+                    arguments={"date": "2026-05-01", "time": "21:00", "guests": 4, "deposit": 50},
+                )
+            ]
+        )
+
+    monkeypatch.setattr(runner, "call_agent", fake_call_agent)
+
+    suite = TestSuite(
+        suite="reservas",
+        agent=AgentConfig(url="http://unused"),
+        cases=[
+            TestCase(
+                name="argumento no declarado",
+                input="Reserva mesa para 4",
+                tools=[
+                    ToolDefinition(
+                        name="create_booking",
+                        parameters={
+                            "date": {"type": "string"},
+                            "time": {"type": "string"},
+                            "guests": {"type": "integer"},
+                        },
+                    )
+                ],
+                expected=ExpectedBehavior(
+                    tool="create_booking",
+                    params={"date": "2026-05-01", "time": "21:00", "guests": 4},
+                ),
+            )
+        ],
+    )
+
+    run = run_suite_sync(suite, ExplodingJudge())
+    res = run.results[0]
+    assert res.error is not None
+    assert res.tool_accuracy == 50.0
+    assert res.reasoning == "Tools: parámetro no declarado: deposit"

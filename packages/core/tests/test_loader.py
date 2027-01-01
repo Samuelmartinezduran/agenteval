@@ -47,3 +47,26 @@ def test_empty_cases_rejected(tmp_path):
                 "suite: x\nagent:\n  url: http://h\ncases: []\n",
             )
         )
+
+
+def test_loads_allowed_tools_from_yaml(tmp_path):
+    suite = load_suite(
+        _write(
+            tmp_path,
+            """
+suite: reservas
+agent:
+  url: http://localhost:9000
+cases:
+  - name: reservar tras comprobar
+    input: Reserva para 4
+    expected:
+      tool: create_booking
+      params:
+        guests: 4
+      allowed_tools:
+        - check_availability
+""",
+        )
+    )
+    assert suite.cases[0].expected.allowed_tools == ["check_availability"]
