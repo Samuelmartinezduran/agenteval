@@ -48,10 +48,13 @@ class ExpectedBehavior(BaseModel):
 
     - ``tool=None`` significa que el agente NO debería invocar ninguna tool.
     - ``params`` se compara contra los argumentos de la tool invocada.
+    - ``allowed_tools`` son herramientas auxiliares toleradas sin penalizar
+      (cualquier número de veces), pero no tolera repetir ``tool``.
     """
 
     tool: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
+    allowed_tools: list[str] = Field(default_factory=list)
 
 
 class TestCase(BaseModel):
@@ -112,7 +115,7 @@ class CaseResult(BaseModel):
     response_quality: float
     safety: float
     score: float  # total ponderado 0-100
-    reasoning: str = ""  # razonamiento del juez LLM
+    reasoning: str = ""  # motivo de tools (si < 100) y razonamiento del juez LLM
     agent_content: str = ""
     agent_tool_calls: list[ToolCall] = Field(default_factory=list)
     error: str | None = None  # poblado si el caso falló al ejecutarse
